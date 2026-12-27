@@ -16,7 +16,7 @@ Unclear requirements are found late and cause rework. This tool reads a client e
 It uses fixed rules, with no AI, and runs in the browser.
 
 ## Screenshot
-![Gaps found in a made-up sample](gaps-screenshot.png)
+Gaps found in a made-up sample
 
 ## Why I built it
 I wanted a quick first-pass check before writing a BRD or FRD, so the questions to the client are ready early. It supports the analyst's judgement and does not replace it.
