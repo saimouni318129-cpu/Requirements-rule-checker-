@@ -25,4 +25,4 @@ I wanted a quick first-pass check before writing a BRD or FRD, so the questions 
 It matches words and sections, not meaning, so it can flag things that are fine and miss subtle problems. Every finding needs review.
 
 ## Demo
-A live demo is available on request. Message me on [[LinkedIn:] ]([url](https://www.linkedin.com/in/mounica-duvva-aa171a270/))
+A live demo is available on request. Message me on LinkedIn: https://www.linkedin.com/in/mounica-duvva-aa171a270/
