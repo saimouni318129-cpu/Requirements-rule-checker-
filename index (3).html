@@ -1,0 +1,618 @@
+<title>Requirements rule checker</title>
+<meta name="claude:search" content="A self-contained requirements checker for business analysts that uses fixed rules and no AI. Paste a meeting transcript, email thread or BRD and it lists vague wording, missing numbers and owners, open decisions, missing BRD sections, possible conflicts, questions to send back, requirements and draft user stories. Similar to a requirements review checklist or BRD linter. Opens with a sample transcript already checked.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a review desk. Text on the left, findings on the right, one column on phones. Everything runs in the page. */
+:root {
+  --bg: #ECEFF4;
+  --surface: #FFFFFF;
+  --surface-2: #F3F5F9;
+  --ink: #141C2B;
+  --ink-2: #4A576B;
+  --line: #D1D8E2;
+  --accent: #1F4FD8;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #DFE7FB;
+  --high: #A8201A;
+  --high-soft: #FBE6E4;
+  --med: #7A5200;
+  --med-soft: #FAEFD6;
+  --low: #4A576B;
+  --low-soft: #E6EAF0;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0D1320; --surface: #141C2C; --surface-2: #1A2438; --ink: #E6EBF3; --ink-2: #9BA9BE;
+    --line: #29364C; --accent: #7FA2FF; --accent-ink: #0B1330; --accent-soft: #1B2A55;
+    --high: #FF8F86; --high-soft: #3A1B1A; --med: #E8B04A; --med-soft: #33280F; --low: #9BA9BE; --low-soft: #1D2739;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0D1320; --surface: #141C2C; --surface-2: #1A2438; --ink: #E6EBF3; --ink-2: #9BA9BE;
+  --line: #29364C; --accent: #7FA2FF; --accent-ink: #0B1330; --accent-soft: #1B2A55;
+  --high: #FF8F86; --high-soft: #3A1B1A; --med: #E8B04A; --med-soft: #33280F; --low: #9BA9BE; --low-soft: #1D2739;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1180px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(1.6rem, 3.4vw, 2.2rem); font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; }
+.lede { margin: 8px 0 0; max-width: 64ch; color: var(--ink-2); font-size: 1rem; }
+header { margin-bottom: 22px; }
+.desk { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .desk { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.label { display: block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 8px; }
+textarea {
+  display: block; width: 100%; min-height: 420px; resize: vertical;
+  font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.6;
+  background: var(--surface-2); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; padding: 12px;
+}
+select { font: inherit; font-size: 0.85rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+textarea:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+button { font: inherit; cursor: pointer; }
+.btn { border-radius: 8px; padding: 9px 14px; font-weight: 600; font-size: 0.88rem; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+.words { margin-left: auto; font-size: 0.8rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.note { margin: 12px 0 0; font-size: 0.8rem; color: var(--ink-2); }
+.status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 10px; margin-bottom: 10px; }
+.pill { display: inline-block; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+#msg { font-size: 0.85rem; color: var(--ink-2); }
+#summary { margin: 0 0 14px; font-size: 0.95rem; }
+.tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 9px 10px; font-weight: 500; font-size: 0.88rem; color: var(--ink-2); white-space: nowrap; margin-bottom: -1px; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.tab .n { margin-left: 5px; font-size: 0.75rem; font-variant-numeric: tabular-nums; background: var(--low-soft); color: var(--ink-2); border-radius: 999px; padding: 1px 7px; }
+.list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.item { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kind { font-size: 0.78rem; font-weight: 600; color: var(--ink-2); }
+.sev { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; }
+.sev.high { background: var(--high-soft); color: var(--high); }
+.sev.medium { background: var(--med-soft); color: var(--med); }
+.sev.low { background: var(--low-soft); color: var(--low); }
+.quote { margin: 0; font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.55; background: var(--surface-2); border-radius: 6px; padding: 8px 10px; overflow-wrap: anywhere; }
+.item p { margin: 0; overflow-wrap: anywhere; }
+.vs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+@media (max-width: 560px) { .vs { grid-template-columns: minmax(0, 1fr); } }
+.side { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.who { font-size: 0.78rem; font-weight: 600; }
+.topic { font-family: var(--font-display); font-weight: 600; font-size: 1rem; }
+.why { color: var(--ink-2); font-size: 0.9rem; }
+.q { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: baseline; }
+.to { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
+.req { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); gap: 4px 10px; align-items: baseline; }
+.rid { font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink-2); }
+.meta { font-size: 0.78rem; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.type { font-weight: 600; color: var(--accent); }
+.story { font-weight: 600; }
+.crit { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 3px; font-size: 0.9rem; }
+.empty { color: var(--ink-2); font-size: 0.9rem; padding: 12px 0; }
+.foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+#copyNote { font-size: 0.8rem; color: var(--ink-2); }
+details.rules { margin-top: 14px; font-size: 0.85rem; color: var(--ink-2); }
+details.rules summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+details.rules dl { margin: 10px 0 0; display: grid; gap: 8px; }
+details.rules dt { font-weight: 600; color: var(--ink); }
+details.rules dd { margin: 0; overflow-wrap: anywhere; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Requirements rule checker</h1>
+    <p class="lede">Paste a meeting transcript, an email thread or a BRD. Fixed rules find the vague wording, missing numbers and owners, open decisions and possible conflicts. No AI and no connection needed.</p>
+  </header>
+
+  <div class="desk">
+    <section class="card" aria-labelledby="in-label">
+      <label class="label" id="in-label" for="source">Transcript, email thread or BRD</label>
+      <textarea id="source" spellcheck="false"></textarea>
+      <div class="actions">
+        <button class="btn primary" id="check" type="button">Check</button>
+        <label class="label" for="mode" style="margin:0">Type</label>
+        <select id="mode">
+          <option value="auto">Detect automatically</option>
+          <option value="transcript">Transcript or emails</option>
+          <option value="brd">BRD</option>
+        </select>
+        <span class="words" id="words"></span>
+      </div>
+      <div class="actions">
+        <button class="btn" id="loadT" type="button">Transcript sample</button>
+        <button class="btn" id="loadB" type="button">BRD sample</button>
+        <button class="btn" id="clear" type="button">Clear</button>
+      </div>
+      <p class="note">The check runs in this page. Your text is not sent anywhere.</p>
+    </section>
+
+    <section class="card" aria-labelledby="out-label">
+      <span class="label" id="out-label">Findings</span>
+      <div class="status"><span class="pill" id="pill"></span><span id="msg"></span></div>
+      <p id="summary"></p>
+      <div class="tabs" role="tablist" id="tabs" aria-label="Findings"></div>
+      <div id="panel" role="tabpanel" tabindex="0"></div>
+      <div class="foot">
+        <button class="btn" id="copy" type="button">Copy report as Markdown</button>
+        <span id="copyNote" role="status"></span>
+      </div>
+      <details class="rules">
+        <summary>How it checks</summary>
+        <dl id="rulesBody"></dl>
+      </details>
+    </section>
+  </div>
+</div>
+
+<script>
+"use strict";
+/*ENGINE-START*/
+/* ============ RULES: edit these lists to change what the checker finds ============ */
+var SEV_RANK = { high: 0, medium: 1, low: 2 };
+
+/* Words a developer or tester cannot act on. w = pattern, eg = shown in "How it checks", fix = advice. */
+var VAGUE = [
+  { w: "fast|quick|quickly|rapid|rapidly|speedy", eg: "fast, quickly", sev: "high", fix: "Give a time limit, for example 'within 3 seconds for 95% of requests'." },
+  { w: "real[- ]?time|instant|instantly|immediate|immediately", eg: "real time, instant", sev: "high", fix: "State the longest acceptable delay, for example 'within 5 seconds'." },
+  { w: "user[- ]friendly|easy|easily|intuitive|simple|simply|convenient", eg: "user-friendly, easy", sev: "medium", fix: "Name the user and the task, then set a test, for example 'a new user finishes it in 3 steps without help'." },
+  { w: "secure|security", eg: "secure", sev: "medium", fix: "Name the controls, such as encryption, access roles, an audit log or password rules." },
+  { w: "scalable|flexible|robust|seamless|seamlessly|reliable|efficient|efficiently|optimal|optimised|optimized|modern", eg: "scalable, robust, reliable", sev: "medium", fix: "Replace with a number that can be tested, such as users supported or uptime percentage." },
+  { w: "reasonable|appropriate|adequate|sufficient|suitable|acceptable|proper|properly", eg: "reasonable, appropriate", sev: "medium", fix: "Define the value or rule behind this word." },
+  { w: "as needed|if needed|as required|if required|as appropriate|where possible|if possible|when necessary|as applicable", eg: "as needed, if possible", sev: "medium", fix: "Say exactly when it applies and who decides." },
+  { w: "asap|as soon as possible|soon|shortly|ideally|hopefully|eventually", eg: "soon, ideally", sev: "medium", fix: "Give a date or a duration." },
+  { w: "etc|and so on|and more|and others|various", eg: "etc., various", sev: "low", fix: "List every item. A tester cannot test 'etc.'." },
+  { w: "some kind of|some sort of|something like|a lot of|lots of|several|a few|many", eg: "some kind of, several", sev: "low", fix: "Replace with an exact count or range." },
+  { w: "best practices?|state[- ]of[- ]the[- ]art|world[- ]class|industry standard", eg: "best practice", sev: "low", fix: "Name the standard or document to follow." }
+];
+VAGUE.forEach(function (v) { v.re = new RegExp("\\b(?:" + v.w + ")\\b", "gi"); });
+
+/* A sentence that names one of these needs a number. */
+var NUMTRIG = /\b(limits?|thresholds?|time-?outs?|deadlines?|turnaround|capacity|frequency|retention|response time|speed|volume|maximum|minimum|quota|cap|budget|sla|window|expir\w*|duration|interval)\b/i;
+var NUMW = /\b(one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|thirty|fifty|hundred|thousand|million|daily|weekly|monthly|hourly|yearly)\b/i;
+
+var OWNER_RE = /\b(someone|somebody|whoever)\b/i;
+var THINK_RE = /\b(i'?ll think|i will think|let me think|think about it|will think about|i'?ll look into|will look into|get back to you|figure (?:it )?out|sort (?:it )?out)\b/i;
+var UNDEC_RE = /\b(tbd|tbc|to be (?:decided|determined|confirmed|defined|agreed)|not sure|don'?t know|we'?ll see|open question|maybe|perhaps|might|yet to be|still to be|undecided|unclear)\b/i;
+var ASSUME_RE = /\b(i thought|i think|i believe|i assume|assuming|probably|presumably)\b/i;
+
+/* Cases a requirement usually forgets. Only requirement-like sentences are checked, two per group at most. */
+var EDGE = [
+  { id: "notify", re: /\b(notif\w*|alert\w*|e-?mail(?:ed|s)?|sms|told|informed|updates?)\b/i, sev: "medium", label: "Notifications",
+    ask: "Timing, channel and failure handling are missing: how soon, by which channel, and what happens if it is not delivered or acknowledged?",
+    crit: "The message is sent within an agreed time and channel, and a failed delivery is handled." },
+  { id: "approve", re: /\b(approv\w*|sign[- ]?off|authori[sz]\w*)\b/i, sev: "medium", label: "Approvals",
+    ask: "Rejection, timeout and absence are missing: what happens if the approver rejects, is away or does not respond?",
+    crit: "Approve, reject (with a reason) and no-response cases each have a defined result." },
+  { id: "attach", re: /\b(upload\w*|attach\w*|photos?|images?|documents?|files?)\b/i, sev: "medium", label: "Files",
+    ask: "File rules are missing: allowed formats, size limit, and what happens when the file is missing or unusable.",
+    crit: "Allowed formats and size are stated, and a missing or unusable file shows a clear message." },
+  { id: "money", re: /\b(refund\w*|payments?|payouts?|charge\w*|invoice\w*|fees?)\b/i, sev: "medium", label: "Money",
+    ask: "Failure, partial and duplicate cases are missing: what if the payment fails, is partial, or is requested twice?",
+    crit: "Failed, partial and duplicate payments each have a defined result." },
+  { id: "access", re: /\b(access|permissions?|roles?|login|log in|sign in|password|admin)\b/i, sev: "medium", label: "Access",
+    ask: "Who can see or do what is not defined. List the roles and what each may view or change.",
+    crit: "Each role's view and change rights are listed and tested." },
+  { id: "report", re: /\b(dashboard|reports?|reporting|status|track\w*)\b/i, sev: "low", label: "Reports",
+    ask: "Data freshness, filters and who may see it are not stated.",
+    crit: "Data age, filters and viewers are stated." },
+  { id: "cancel", re: /\b(cancel\w*|undo|delet\w*|remov\w*)\b/i, sev: "low", label: "Reversal",
+    ask: "Reversal rules are missing: time window, exceptions and what happens to related records.",
+    crit: "Time window, exceptions and effect on related records are stated." }
+];
+
+/* Sections a BRD should have. */
+var SECTIONS = [
+  { name: "Purpose or objective", re: /\b(purpose|objectives?|background|business need|problem statement)\b/i, sev: "medium", why: "Readers cannot judge a requirement without the problem it solves." },
+  { name: "Scope (in and out)", re: /\b(scope|in scope|out of scope)\b/i, sev: "high", why: "Without it, any request can be argued to be in or out." },
+  { name: "Stakeholders", re: /\bstakeholders?\b/i, sev: "high", why: "Nobody is named to approve, answer questions or be affected." },
+  { name: "Functional requirements", re: /(?<!non[- ])functional requirements?|\bFR-?\d+\b|user requirements?/i, sev: "high", why: "The list of what the system must do is missing." },
+  { name: "Non-functional requirements", re: /\bnon[- ]functional\b/i, sev: "medium", why: "Speed, security and availability targets are missing." },
+  { name: "Acceptance criteria", re: /\b(acceptance criteria|success criteria|definition of done)\b/i, sev: "high", why: "Testers have nothing to check the result against." },
+  { name: "Assumptions", re: /\bassumptions?\b/i, sev: "medium", why: "Unstated assumptions turn into surprises during build." },
+  { name: "Constraints and dependencies", re: /\b(constraints?|dependenc(?:y|ies))\b/i, sev: "medium", why: "Limits on budget, tools, people and other teams are missing." },
+  { name: "Risks", re: /\brisks?\b/i, sev: "medium", why: "Known risks and their fallback are missing." },
+  { name: "Success metrics", re: /\b(kpis?|success metrics?|metrics?|measures? of success)\b/i, sev: "medium", why: "There is no way to show the project worked." },
+  { name: "Timeline or milestones", re: /\b(timeline|milestones?|schedule|deadline)\b/i, sev: "low", why: "Dates and checkpoints are missing." }
+];
+
+/* Disagreement cues in transcripts. */
+var CUE_RE = /\b(isn'?t realistic|not realistic|can'?t|cannot|won'?t work|not possible|i disagree|that'?s not|i thought|not true|doesn'?t work|impossible)\b/i;
+
+var STOP = "that this with from have will should must shall they them then than when were been there their about which would could after before every each once into only also some more such what your because while where being those these other".split(" ");
+var UNITW = "days day working business hours hour minutes minute weeks week months month years year seconds second percent rupees dollars".split(" ");
+
+var ROLE_RE = /\b(customers?|users?|employees?|managers?|sellers?|approvers?|admins?|administrators?|agents?|finance|developers?|reviewers?|buyers?|students?|parents?|clients?|hr|supervisors?|vendors?|support lead|team leads?)\b/i;
+var MODAL_RE = /^(.*?)\b(should be able to|must be able to|will be able to|can|should|must|shall|will|need to|needs to|want to|wants to|have to|has to)\s+(.+)$/i;
+var REQ_RE = /\b(must|shall|should|need|needs|have to|has to|will|can|able to|want|wants|required?|requires?)\b/i;
+var NFR_RE = /\b(fast|quick\w*|performance|secur\w*|availab\w*|uptime|response|load|scal\w*|latency|real[- ]?time|accessib\w*|user[- ]friendly|reliab\w*|backup|encrypt\w*|peak)\b/i;
+var RULE_RE = /\b(polic\w*|rules?|approv\w*|above|below|over|under|limits?|window|only|no more than|at most|at least|cannot|must not|charged?|fees?|eligib\w*|inspection)\b/i;
+var HEADERW = /^(attendees?|date|from|to|cc|bcc|subject|version|prepared by|agenda|sent|re)\b/i;
+var SPK = /^([A-Z][A-Za-z.'-]*(?: [A-Z][A-Za-z.'-]*){0,2})(?: \([^)]*\))?:\s+(\S.*)$/;
+/* ============ end of rules ============ */
+
+function trunc(s, n) { return s.length > n ? s.slice(0, n - 1).trim() + "…" : s; }
+function qt(s) { return "\"" + s + "\""; }
+
+/* Split text into sentences, each with the speaker when the line starts with "Name:". */
+function parse(text) {
+  var lines = text.split(/\r?\n/).map(function (l) { return l.trim().replace(/^(?:[-*•]\s+|#+\s+)/, ""); }).filter(Boolean);
+  var counts = {};
+  var whole = lines.join("\n");
+  lines.forEach(function (l) { var m = SPK.exec(l); if (m && !HEADERW.test(l)) counts[m[1]] = (whole.split(m[1]).length - 1); });
+  var out = [];
+  lines.forEach(function (l) {
+    if (HEADERW.test(l)) return;
+    var who = "", body = l, m = SPK.exec(l);
+    if (m && counts[m[1]] >= 2) { /* a name must appear twice in the text, for example in the attendee list and as a speaker */ who = m[1]; body = m[2]; }
+    else if (!/[.!?]$/.test(l) && l.length <= 80 && !/\b(must|shall|should|need|needs|will)\b/i.test(l)) return; /* a heading */
+    body.replace(/([.!?])\s+(?=[A-Z"“(₹$])/g, "$1\u0001").split("\u0001").forEach(function (s) {
+      s = s.trim();
+      if (s.length > 3) out.push({ who: who, text: s });
+    });
+  });
+  return out;
+}
+
+function detect(text, items) {
+  var found = SECTIONS.filter(function (s) { return s.re.test(text); }).length;
+  if (found >= 3 || /\b(BRD|business requirements? document)\b/i.test(text)) return "brd";
+  var spk = items.filter(function (i) { return i.who; }).length;
+  return spk >= 3 ? "transcript" : "notes";
+}
+
+function words(s) {
+  return (s.toLowerCase().match(/[a-z]{4,}/g) || []).filter(function (w) { return STOP.indexOf(w) < 0 && UNITW.indexOf(w) < 0; }).map(function (w) { return w.slice(0, 5); });
+}
+
+function facts(s) {
+  var out = [], m, re = /(\d[\d,]*(?:\.\d+)?)\s*(working days?|business days?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|weeks?|months?|years?|%|percent|rupees|dollars)/gi;
+  while ((m = re.exec(s))) {
+    var u = m[2].toLowerCase(), cat = /day/.test(u) ? "days" : /^h/.test(u) ? "hours" : /^min/.test(u) ? "minutes" : /^sec/.test(u) ? "seconds" : /week/.test(u) ? "weeks" : /month/.test(u) ? "months" : /year/.test(u) ? "years" : /rupee|dollar/.test(u) ? "money" : "percent";
+    out.push({ cat: cat, val: parseFloat(m[1].replace(/,/g, "")), text: m[0] });
+  }
+  re = /(\d+)\s+(?:[a-z]+\s+){0,2}(attempts?|tries|retries|requests|users|items|records)/gi;
+  while ((m = re.exec(s))) out.push({ cat: "count", val: parseInt(m[1], 10), text: m[0] });
+  re = /(?:₹|rs\.?\s?|\$|usd\s?|inr\s?)(\d[\d,]*(?:\.\d+)?)/gi;
+  while ((m = re.exec(s))) out.push({ cat: "money", val: parseFloat(m[1].replace(/,/g, "")), text: m[0] });
+  return out;
+}
+
+function typeOf(s) { return NFR_RE.test(s) ? "Non-functional" : RULE_RE.test(s) ? "Business rule" : "Functional"; }
+
+function analyze(text, modeSel) {
+  var res = { mode: "notes", gaps: [], conflicts: [], questions: [], requirements: [], stories: [], summary: "" };
+  var items = parse(text || "");
+  if (!items.length) { res.summary = "Paste a meeting transcript, an email thread or a BRD, then click Check."; return res; }
+  var mode = modeSel && modeSel !== "auto" ? modeSel : detect(text, items);
+  res.mode = mode;
+  var gaps = [], order = 0, edgeSeen = {}, reqItems = [];
+  function add(kind, sev, it, issue) { gaps.push({ kind: kind, severity: sev, quote: trunc(it.text, 220), issue: issue, who: it.who, o: order++ }); }
+
+  items.forEach(function (it) {
+    var s = it.text;
+    var terms = [], sev = "low", fixes = [];
+    VAGUE.forEach(function (v) {
+      var m = s.match(v.re);
+      if (!m) return;
+      m.forEach(function (t) { t = t.toLowerCase(); if (terms.indexOf(t) < 0) terms.push(t); });
+      if (SEV_RANK[v.sev] < SEV_RANK[sev]) sev = v.sev;
+      if (fixes.length < 2) fixes.push(v.fix);
+    });
+    it.terms = terms;
+    if (terms.length) add("Vague term", sev, it, "Cannot be tested: " + terms.map(qt).join(", ") + ". " + fixes.join(" "));
+
+    it.needsNum = false;
+    var nt = s.match(NUMTRIG);
+    if (nt && !/\d/.test(s) && !NUMW.test(s)) {
+      it.needsNum = true;
+      add("Missing number", "high", it, "No value is given for " + qt(nt[0].toLowerCase()) + ". State a number and a unit, and what happens when it is reached.");
+    }
+    if (OWNER_RE.test(s)) add("Missing owner", "medium", it, "No person or role is named. Name an owner and a date.");
+    if (THINK_RE.test(s)) add("Undecided", "high", it, "A commitment without a decision, an owner or a date. Others cannot plan around it.");
+    else if (UNDEC_RE.test(s)) add("Undecided", "medium", it, "The decision is still open. Record who decides and by when.");
+    else if (ASSUME_RE.test(s)) add("Undecided", "low", it, "This is an assumption, not a confirmed fact. Check it with the owner.");
+
+    if (REQ_RE.test(s) && !/\?$/.test(s)) {
+      reqItems.push(it);
+      EDGE.forEach(function (e) {
+        if (!e.re.test(s)) return;
+        edgeSeen[e.id] = (edgeSeen[e.id] || 0) + 1;
+        (it.edges = it.edges || []).push(e);
+        if (edgeSeen[e.id] <= 2) add("Missing edge case", e.sev, it, e.ask);
+      });
+    }
+  });
+
+  if (mode === "brd") {
+    SECTIONS.forEach(function (sec) {
+      if (!sec.re.test(text)) add("Missing section", sec.sev, { text: "", who: "" }, "No " + sec.name.toLowerCase() + " section found. " + sec.why);
+    });
+  }
+
+  gaps.sort(function (a, b) { return SEV_RANK[a.severity] - SEV_RANK[b.severity] || a.o - b.o; });
+  res.gaps = gaps.slice(0, 40);
+
+  /* Possible conflicts */
+  var conf = [], i, j;
+  var fx = items.map(function (it) { return { it: it, f: facts(it.text), w: words(it.text) }; });
+  for (i = 0; i < fx.length && conf.length < 4; i++) {
+    for (j = i + 1; j < fx.length && conf.length < 4; j++) {
+      var hit = null;
+      fx[i].f.forEach(function (a) {
+        fx[j].f.forEach(function (b) {
+          if (hit || a.cat !== b.cat || a.val === b.val) return;
+          var shared = fx[i].w.filter(function (w) { return fx[j].w.indexOf(w) >= 0; });
+          if (shared.length) hit = { a: a, b: b };
+        });
+      });
+      if (hit) conf.push({
+        topic: "Different values for the same thing",
+        a: { who: fx[i].it.who || "Earlier", said: trunc(fx[i].it.text, 200) },
+        b: { who: fx[j].it.who || "Later", said: trunc(fx[j].it.text, 200) },
+        why: "These give " + hit.a.text + " and " + hit.b.text + " for overlapping subject matter. Confirm which one holds."
+      });
+    }
+  }
+  if (mode === "transcript") {
+    for (i = 1; i < items.length && conf.length < 10; i++) {
+      var p = items[i - 1], c = items[i];
+      if (p.who && c.who && p.who !== c.who && CUE_RE.test(c.text)) conf.push({
+        topic: "Possible disagreement",
+        a: { who: p.who, said: trunc(p.text, 200) },
+        b: { who: c.who, said: trunc(c.text, 200) },
+        why: c.who + " may be pushing back on " + p.who + ". Confirm which statement holds and who decides."
+      });
+    }
+  }
+  res.conflicts = conf;
+
+  /* Requirements */
+  res.requirements = reqItems.slice(0, 20).map(function (it) { return { type: typeOf(it.text), text: trunc(it.text, 240), source: it.who || "Unattributed" }; });
+
+  /* Draft user stories */
+  var stories = [];
+  reqItems.forEach(function (it) {
+    if (stories.length >= 6) return;
+    var s = it.text.replace(/^[A-Z]{1,4}-?\d+:\s*/, "");
+    var m = MODAL_RE.exec(s);
+    if (!m) return;
+    var rm = ROLE_RE.exec(m[1]);
+    if (!rm) return;
+    var role = rm[1].toLowerCase();
+    if (role.length > 3 && /s$/.test(role) && !/^(hr)$/.test(role)) role = role.replace(/s$/, "");
+    var goal = trunc(m[3].replace(/[.!?]+$/, "").split(/,? and (?=(?:they|it|the|we|he|she)\b)/i)[0], 140);
+    var art = /^(?:[aeiou]|hr\b)/i.test(role) ? "an" : "a";
+    var crit = ["The main flow works end to end: " + goal + "."];
+    (it.edges || []).slice(0, 2).forEach(function (e) { crit.push(e.crit); });
+    if (it.terms && it.terms.length) crit.push("Replace " + it.terms.slice(0, 3).map(qt).join(", ") + " with a measurable value before build.");
+    if (it.needsNum) crit.push("The exact value and unit are stated.");
+    crit.push("Error and empty cases are defined and agreed.");
+    stories.push({ story: "As " + art + " " + role + ", I want to " + goal + ", so that [benefit to confirm with the stakeholder].", criteria: crit.slice(0, 5) });
+  });
+  res.stories = stories;
+
+  /* Questions to send back */
+  var qs = [];
+  res.gaps.forEach(function (g) {
+    if (qs.length >= 12) return;
+    var to = g.who || "Document owner", q;
+    if (g.kind === "Vague term") q = "You wrote " + qt(trunc(g.quote, 90)) + ". What measurable target should we use?";
+    else if (g.kind === "Missing number") q = "What exact value and unit applies here? " + qt(trunc(g.quote, 90));
+    else if (g.kind === "Missing owner") q = "Who owns this and by what date? " + qt(trunc(g.quote, 90));
+    else if (g.kind === "Undecided") q = "This is still open: " + qt(trunc(g.quote, 90)) + ". Who decides, and by when?";
+    else if (g.kind === "Missing section") q = g.issue.split(". ")[0] + ". Who can supply it?";
+    else q = g.issue + " (" + qt(trunc(g.quote, 70)) + ")";
+    qs.push({ to: to, q: q });
+  });
+  res.conflicts.slice(0, 3).forEach(function (c) {
+    qs.push({ to: c.a.who + " and " + c.b.who, q: "These statements do not match. Which one is correct? " + qt(trunc(c.a.said, 70)) + " / " + qt(trunc(c.b.said, 70)) });
+  });
+  res.questions = qs;
+
+  var high = res.gaps.filter(function (g) { return g.severity === "high"; }).length;
+  var label = mode === "brd" ? "BRD" : mode === "transcript" ? "transcript" : "text";
+  res.summary = "Checked as a " + label + ": " + res.gaps.length + " gaps (" + high + " high), " + res.conflicts.length + " possible conflicts and " + res.requirements.length + " requirement statements. Matching is by words, so read each finding before you act on it.";
+  return res;
+}
+/*ENGINE-END*/
+
+var SAMPLE_T = "Returns process redesign: kickoff call\nAttendees: Priya (Customer Support Lead), Rahul (Warehouse Ops), Meena (Finance), Dev (IT Lead), Sam (Seller Relations)\n\nPriya: Customers are angry about how long refunds take. We need refunds to be fast, ideally same day once the item is back with us. Customers should be able to start a return from the app without calling anyone, and they should get updates as it moves along.\n\nRahul: Same day isn't realistic for us. Every returned item goes through inspection, and that takes two to three working days right now. We can't release a refund before inspection is done, otherwise we pay out for empty boxes.\n\nPriya: Then at least for low-value orders we shouldn't make people wait.\n\nMeena: Anything above 5,000 rupees needs finance approval before the refund goes out. Below that, I don't mind. But we've seen a lot of return abuse, so we need some kind of limit on repeat returners.\n\nDev: The app flow can be ready by Q2. The limit on repeat returners is a bigger piece, it needs a rules engine. We need to know the limit before we build it.\n\nMeena: Let's say it's something reasonable, I'll think about it.\n\nSam: Sellers have to be told when a return is raised. If they find out late they will escalate. Also, damaged items should be charged back to the seller.\n\nRahul: We can't tell whether damage happened in transit or at the customer's end. I'd want photos from the customer when they raise a return for damage.\n\nPriya: The return window is 30 days for everything, that's what customers are told.\n\nMeena: I thought electronics were 15 days. We've been rejecting some of them.\n\nPriya: We also need a dashboard that shows return status in real time and is user-friendly. Someone should check what the current refund turnaround actually is.\n\nDev: Noted. Anyone who needs access to the dashboard should get it.";
+
+var SAMPLE_B = "Business Requirements Document: Staff Leave Portal\nVersion 0.3 | Prepared by: BA team\n\n1. Purpose\nThe portal should make it easy for employees to apply for leave and for managers to approve it quickly.\n\n2. Scope\nThe portal covers leave requests for full-time employees. Other items may be added later, etc.\n\n3. Functional requirements\nFR-1: Employees must be able to submit a leave request with a start date, an end date and a leave type.\nFR-2: The manager should be notified of every new request.\nFR-3: Leave above 10 days needs HR approval.\nFR-4: Employees can upload a medical certificate for sick leave.\nFR-5: The system must lock an account after 3 failed login attempts.\nFR-6: Accounts are locked after 5 failed login attempts.\n\n4. Non-functional requirements\nThe system must be secure and respond fast, even at peak times.\nReports should be available in real time.\n\n5. Assumptions\nSomeone will confirm the list of leave types. The carry-over limit is TBD.";
+
+(function () {
+  var TABS = [
+    { id: "gaps", label: "Gaps", key: "gaps" },
+    { id: "conflicts", label: "Conflicts", key: "conflicts" },
+    { id: "questions", label: "Questions to send", key: "questions" },
+    { id: "reqs", label: "Requirements", key: "requirements" },
+    { id: "stories", label: "Draft stories", key: "stories" }
+  ];
+  var SEV_LABEL = { high: "High", medium: "Medium", low: "Low" };
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+
+  var ta = $("source"), activeTab = "gaps", state = null, timer = null;
+
+  function renderTabs() {
+    var host = $("tabs");
+    host.textContent = "";
+    TABS.forEach(function (t) {
+      var b = el("button", "tab");
+      b.type = "button";
+      b.id = "tab-" + t.id;
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(t.id === activeTab));
+      b.setAttribute("aria-controls", "panel");
+      b.tabIndex = t.id === activeTab ? 0 : -1;
+      b.appendChild(document.createTextNode(t.label));
+      b.appendChild(el("span", "n", String(state[t.key].length)));
+      b.addEventListener("click", function () { activeTab = t.id; renderTabs(); renderPanel(); });
+      b.addEventListener("keydown", function (e) {
+        var i = TABS.findIndex(function (x) { return x.id === activeTab; });
+        if (e.key === "ArrowRight") i = (i + 1) % TABS.length;
+        else if (e.key === "ArrowLeft") i = (i + TABS.length - 1) % TABS.length;
+        else return;
+        e.preventDefault();
+        activeTab = TABS[i].id;
+        renderTabs(); renderPanel();
+        $("tab-" + activeTab).focus();
+      });
+      host.appendChild(b);
+    });
+    $("panel").setAttribute("aria-labelledby", "tab-" + activeTab);
+  }
+
+  function renderPanel() {
+    var p = $("panel"), d = state, list = el("ol", "list"), any = false;
+    p.textContent = "";
+    if (activeTab === "gaps") {
+      d.gaps.forEach(function (g) {
+        any = true;
+        var li = el("li", "item"), top = el("div", "item-top");
+        top.appendChild(el("span", "sev " + g.severity, SEV_LABEL[g.severity]));
+        top.appendChild(el("span", "kind", g.kind));
+        li.appendChild(top);
+        if (g.quote) li.appendChild(el("p", "quote", g.quote));
+        li.appendChild(el("p", null, g.issue));
+        list.appendChild(li);
+      });
+    } else if (activeTab === "conflicts") {
+      d.conflicts.forEach(function (c) {
+        any = true;
+        var li = el("li", "item"), vs = el("div", "vs");
+        li.appendChild(el("h3", "topic", c.topic));
+        [c.a, c.b].forEach(function (s) {
+          var side = el("div", "side");
+          side.appendChild(el("span", "who", s.who));
+          side.appendChild(el("p", "quote", s.said));
+          vs.appendChild(side);
+        });
+        li.appendChild(vs);
+        li.appendChild(el("p", "why", c.why));
+        list.appendChild(li);
+      });
+    } else if (activeTab === "questions") {
+      d.questions.forEach(function (q) {
+        any = true;
+        var li = el("li", "item q");
+        li.appendChild(el("span", "to", "To " + q.to));
+        li.appendChild(el("span", null, q.q));
+        list.appendChild(li);
+      });
+    } else if (activeTab === "reqs") {
+      d.requirements.forEach(function (r, i) {
+        any = true;
+        var li = el("li", "item req"), body = el("div"), meta = el("div", "meta");
+        li.appendChild(el("span", "rid", "R" + (i + 1)));
+        body.appendChild(el("p", null, r.text));
+        meta.appendChild(el("span", "type", r.type));
+        meta.appendChild(el("span", null, "Said by " + r.source));
+        body.appendChild(meta);
+        li.appendChild(body);
+        list.appendChild(li);
+      });
+    } else {
+      d.stories.forEach(function (s) {
+        any = true;
+        var li = el("li", "item"), ul = el("ul", "crit");
+        li.appendChild(el("p", "story", s.story));
+        s.criteria.forEach(function (c) { ul.appendChild(el("li", null, c)); });
+        li.appendChild(ul);
+        list.appendChild(li);
+      });
+    }
+    if (any) p.appendChild(list);
+    else p.appendChild(el("p", "empty", "Nothing found in this category."));
+  }
+
+  function renderRules() {
+    var dl = $("rulesBody");
+    dl.textContent = "";
+    function row(t, d) { dl.appendChild(el("dt", null, t)); dl.appendChild(el("dd", null, d)); }
+    row("Vague words", VAGUE.map(function (v) { return v.eg; }).join("; ") + ". Each is listed with a fix.");
+    row("Missing numbers", "A sentence that names a limit, deadline, timeout, turnaround, capacity, window or similar, with no number in it.");
+    row("Missing owners and open decisions", "Someone, anyone, I'll think about it, TBD, to be decided, we'll see, I thought.");
+    row("Missing edge cases", "For requirement-like sentences about " + EDGE.map(function (e) { return e.label.toLowerCase(); }).join(", ") + ", the cases that are usually forgotten. Two per group at most.");
+    row("BRD sections", SECTIONS.map(function (s) { return s.name; }).join("; ") + ".");
+    row("Possible conflicts", "Two sentences with different numbers for overlapping subject matter, and in transcripts a reply that pushes back with words like can't or I thought.");
+    row("Requirements and stories", "Sentences with must, should, need, will or can become requirements. A story is drafted when a role such as customer or manager can be found. The benefit is left for you to confirm.");
+  }
+
+  function run() {
+    state = analyze(ta.value, $("mode").value);
+    var empty = !ta.value.trim();
+    $("pill").textContent = empty ? "Waiting" : "Checked";
+    $("msg").textContent = empty ? "Nothing to check yet." : "Updated from the text on the left.";
+    $("summary").textContent = state.summary;
+    renderTabs(); renderPanel();
+  }
+
+  function countWords() {
+    var t = ta.value.trim(), n = t ? t.split(/\s+/).length : 0;
+    $("words").textContent = n.toLocaleString() + " words";
+  }
+
+  function load(text) { ta.value = text; $("mode").value = "auto"; countWords(); activeTab = "gaps"; run(); }
+
+  function toMarkdown(d) {
+    var L = ["# Requirements check report", "", d.summary, "", "## Gaps", ""];
+    d.gaps.forEach(function (g) { L.push("- **" + SEV_LABEL[g.severity] + " · " + g.kind + ".** " + (g.quote ? "\"" + g.quote + "\" " : "") + g.issue); });
+    L.push("", "## Possible conflicts", "");
+    d.conflicts.forEach(function (c) { L.push("- **" + c.topic + ".** " + c.a.who + ": \"" + c.a.said + "\" / " + c.b.who + ": \"" + c.b.said + "\". " + c.why); });
+    L.push("", "## Questions to send back", "");
+    d.questions.forEach(function (q) { L.push("- To " + q.to + ": " + q.q); });
+    L.push("", "## Requirements", "");
+    d.requirements.forEach(function (r, i) { L.push("- R" + (i + 1) + " (" + r.type + ", " + r.source + "): " + r.text); });
+    L.push("", "## Draft user stories", "");
+    d.stories.forEach(function (s) { L.push("**" + s.story + "**", ""); s.criteria.forEach(function (c) { L.push("- " + c); }); L.push(""); });
+    return L.join("\n");
+  }
+
+  function say(t) { $("copyNote").textContent = t; }
+  $("copy").addEventListener("click", function () {
+    var md = toMarkdown(state);
+    function fallback() {
+      try {
+        var tmp = document.createElement("textarea");
+        tmp.value = md; tmp.setAttribute("readonly", "");
+        tmp.style.position = "fixed"; tmp.style.opacity = "0";
+        document.body.appendChild(tmp); tmp.select();
+        var ok = document.execCommand("copy");
+        document.body.removeChild(tmp);
+        say(ok ? "Copied." : "Copy is not available here. Select the findings and copy them by hand.");
+      } catch (e) { say("Copy is not available here. Select the findings and copy them by hand."); }
+    }
+    try { navigator.clipboard.writeText(md).then(function () { say("Copied."); }, fallback); } catch (e) { fallback(); }
+  });
+
+  $("check").addEventListener("click", run);
+  $("mode").addEventListener("change", run);
+  $("loadT").addEventListener("click", function () { load(SAMPLE_T); });
+  $("loadB").addEventListener("click", function () { load(SAMPLE_B); });
+  $("clear").addEventListener("click", function () { load(""); });
+  ta.addEventListener("input", function () {
+    countWords();
+    clearTimeout(timer);
+    timer = setTimeout(run, 400);
+  });
+
+  renderRules();
+  load(SAMPLE_T);
+})();
+</script>
